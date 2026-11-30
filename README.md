@@ -82,6 +82,8 @@ Your people, emails and settings are kept when you update. Just don't remove the
 - Click through the result pages. A small "PennReach: +8 people" message confirms each page was saved.
 - **Matches** are people whose headline (or the extra line LinkedIn shows under it) says they're incoming at one of your target firms.
 - **Check their profile** lists people whose headline doesn't say, like "Econ @ Penn" or "Student at the University of Pennsylvania". Click **Open next profile** (or **Open** on a person). PennReach reads their **Experience**, where a role with a future start date or "Incoming" counts, and their **Education**, for their class year. It then moves them to Matches or Filtered out by itself. If a small message asks, scroll down to Experience so it can load.
+- **Auto-check in the background (optional, off by default):** turn this on in the same card, and PennReach opens these profiles for you, one at a time, in a background tab. It goes slowly (about one every 30–60 seconds) and stops at 40 a day, which you can change in Settings. Keep Chrome open and leave that tab alone; you can keep browsing in other tabs. Profiles it can't read twice are left for you to open by hand.
+  > ⚠️ **Account risk:** LinkedIn's User Agreement doesn't allow automated browsing, and LinkedIn can restrict accounts it flags. The slow pace and daily limit make that less likely, but not impossible. The people checked will also see that you viewed their profile. Only turn it on if you accept that.
 - **Filtered out** shows everyone else with the reason, for example not a target firm, internship, other class year, or no upcoming role on their profile. Click **Keep** to add someone anyway.
 - To pause collecting, turn off **Auto-collect**.
 
@@ -108,14 +110,14 @@ Your details, the senior class year, the list of target firms (one per line), an
 ## Privacy
 
 - **Everything stays in your browser.** People, emails and settings are saved in Chrome's local storage for the extension. Nothing is sent to any server. Tracker → **Export CSV** makes a backup, and Settings → **Delete all data** wipes it.
-- **It only acts on pages you open.** PennReach reads LinkedIn search results already on your screen; it never clicks, scrolls or pages for you. It searches the directory only when you click **Find emails**, one person at a time.
+- **It only acts when you ask.** PennReach reads LinkedIn search results already on your screen and never pages through searches for you. It opens LinkedIn profiles by itself only if you turn on **Auto-check** (off by default). It searches the directory only when you click **Find emails**, one person at a time.
 - **You send every email yourself,** from your own Gmail.
 
 ## Etiquette & policy (please read)
 
 - **Keep it personal and low-volume.** Fifteen thoughtful emails get more coffee chats than 150 generic ones. Edit the template so it sounds like you.
 - **Follow Penn's rules.** Directory listings "are not to be used for solicitation," and Penn's [acceptable use policy](https://isc.upenn.edu/policies) prohibits bulk harvesting and mass mail. A personal note to a few seniors is fine; a mailing campaign isn't.
-- **Follow LinkedIn's terms.** Don't pair PennReach with anything that pages through results automatically.
+- **Know LinkedIn's terms.** Collecting search results you browse yourself is low-key. **Auto-check** is automated browsing, which LinkedIn's terms prohibit, so use it sparingly and at your own risk. Don't pair PennReach with anything that pages through searches automatically.
 - **Respect no.** If someone asks you to stop, mark them **Don't contact**.
 
 ## For developers

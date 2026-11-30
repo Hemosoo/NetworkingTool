@@ -76,6 +76,8 @@
       template: { subject: DEFAULT_TEMPLATE.subject, body: DEFAULT_TEMPLATE.body },
       maxPerDay: 15,
       collecting: true,
+      // Background profile checks. Off by default: automated browsing is against LinkedIn's terms.
+      autoCheck: { enabled: false, perDay: 40, minDelaySec: 30, maxDelaySec: 60 },
     };
   }
 
@@ -443,6 +445,22 @@
 
   // ---- Limits -----------------------------------------------------------------------------
 
+  /** The next person the background auto-check should read, or null. */
+  function nextToAutoCheck(people, settings) {
+    var queue = people.filter(function (p) {
+      if (p.status === "removed" || p.profile || (p.autoFailed || 0) >= 2) { return false; }
+      if (String(p.linkedin_url || "").indexOf("https://www.linkedin.com/in/") !== 0) { return false; }
+      return evaluate(p, settings).maybe;
+    });
+    queue.sort(function (a, b) { return (a.autoFailed || 0) - (b.autoFailed || 0) || (a.capturedAt || 0) - (b.capturedAt || 0); });
+    return queue[0] || null;
+  }
+
+  function localDay(ts) {
+    var d = new Date(ts || Date.now());
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+
   function sentInLast24h(people, now) {
     var cutoff = (now || Date.now()) - 24 * 3600 * 1000;
     return people.filter(function (p) { return p.sentAt && p.sentAt >= cutoff; }).length;
@@ -510,7 +528,7 @@
     isPennEmail: isPennEmail, extractPennEmail: extractPennEmail, searchName: searchName, pickEmail: pickEmail,
     templateFields: templateFields, render: render, unknownPlaceholders: unknownPlaceholders,
     draftFor: draftFor, followupFor: followupFor, gmailComposeUrl: gmailComposeUrl,
-    sentInLast24h: sentInLast24h, toCsv: toCsv, parseCsv: parseCsv, normalizeLinkedinUrl: normalizeLinkedinUrl,
+    sentInLast24h: sentInLast24h, nextToAutoCheck: nextToAutoCheck, localDay: localDay, toCsv: toCsv, parseCsv: parseCsv, normalizeLinkedinUrl: normalizeLinkedinUrl,
   };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; }
   else { root.PennReachCore = api; }

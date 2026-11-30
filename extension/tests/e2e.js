@@ -169,13 +169,42 @@ async function main() {
   await panel.bringToFront();
   await panel.getByText("Matches (4)").waitFor({ timeout: 10000 });
   await panel.locator(".person", { hasText: "Morgan Reyes" }).getByText("Confirmed on profile").waitFor();
-  await panel.locator(".person", { hasText: "Casey Nguyen" }).getByRole("button", { name: "Open" }).click();
-  await profTab.goto("https://www.linkedin.com/in/casey-nguyen-example/");
-  await profTab.locator("#pennreach-toast", { hasText: "no upcoming role" }).waitFor({ timeout: 10000 });
+  console.log("✓ manual profile check: Evercore role + class year read from profile");
+
+  // 2c. Background auto-check reads the remaining unclear profile with no clicks.
+  // (Pre-create the background tab so Playwright's mock routing applies to it.)
+  const autoTab = await ctx.newPage();
+  await autoTab.goto("about:blank");
   await panel.bringToFront();
-  await panel.getByText("Profile shows no upcoming role").waitFor({ timeout: 10000 });
+  await panel.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    settings.autoCheck = Object.assign({}, settings.autoCheck, { minDelaySec: 5, maxDelaySec: 5 });
+    await chrome.storage.local.set({ settings });
+  });
+  await panel.waitForTimeout(500); // let the scheduler handle that settings change first
+  await panel.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: "about:blank" });
+    await chrome.storage.local.set({ "ui:auto": { tabId: tabs[0].id } });
+  });
+  assert.equal(await panel.getByRole("button", { name: /Open next profile/ }).count(), 1);
+  let warned = "";
+  panel.once("dialog", (d) => { warned = d.message(); d.accept(); });
+  await panel.locator(".toggle", { hasText: "Auto-check in the background" }).locator(".switch").click();
+  await panel.getByText("Auto-check is on").waitFor();
+  assert.match(warned, /LinkedIn's User Agreement/, "risk warning shown before enabling");
+  try { await panel.getByText("Profile shows no upcoming role").waitFor({ timeout: 30000 }); } catch (e) {
+    console.log("AUTO:", JSON.stringify(await panel.evaluate(async () => {
+      const all = await chrome.storage.local.get(null);
+      return { auto: all["ui:auto"], checking: all["ui:checking"], casey: all["p:https://www.linkedin.com/in/casey-nguyen-example"],
+        tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.url, t.status]) };
+    }), null, 1));
+    console.log("PAGES:", ctx.pages().map((pg) => pg.url()));
+    throw e;
+  }
+  const autoState = await panel.evaluate(async () => (await chrome.storage.local.get("ui:auto"))["ui:auto"]);
+  assert.equal(autoState.lastResult && autoState.lastResult.ok, true);
   assert.equal(await panel.getByText(/Check their profile \(/).count(), 0);
-  console.log("✓ profile check: Evercore role + class year read from profile; no-role profile filtered");
+  console.log("✓ background auto-check: warning shown, profile read without clicks, no-role profile filtered");
 
   // 3. Find emails: first run opens the directory, then logged out, then logged in
   await panel.getByRole("button", { name: /Next: find 4 Penn emails/ }).click();

@@ -120,20 +120,25 @@
     if (!onProfilePage()) { return null; }
     var url = Core.normalizeLinkedinUrl(location.pathname);
     var person = await Store.getPerson(url);
-    if (!person) {
-      // Opened from PennReach's "Open next profile"? LinkedIn may have changed the URL slug.
-      var ui = (await chrome.storage.local.get("ui:checking"))["ui:checking"];
-      if (ui && Date.now() - ui.at < 5 * 60 * 1000) {
-        person = await Store.getPerson(ui.url);
-        if (person) { url = ui.url; }
+    var ui = (await chrome.storage.local.get("ui:checking"))["ui:checking"];
+    if (!person && ui && Date.now() - ui.at < 5 * 60 * 1000) {
+      // Opened from PennReach but LinkedIn changed the URL slug: accept it only if the name matches.
+      var candidate = await Store.getPerson(ui.url);
+      var h1 = document.querySelector("main h1, h1");
+      var pageName = Core.cleanName(h1 ? h1.textContent : "").toLowerCase();
+      if (candidate && pageName && pageName.indexOf(Core.firstName(candidate.name).toLowerCase()) >= 0) {
+        person = candidate;
+        url = ui.url;
       }
     }
     if (!person) { return null; } // only people already in your PennReach list
+    var auto = !!(ui && ui.auto && ui.url === url && Date.now() - ui.at < 2 * 60 * 1000);
     var settings = await Store.getSettings();
     var main = document.querySelector("main") || document.body;
     var r = Core.parseProfileText(main.innerText || "", settings.targeting.firms, new Date());
     if (!r.found) {
-      if (nudged !== url) {
+      if (auto) { autoScroll(); }
+      else if (nudged !== url) {
         nudged = url;
         toast("PennReach: scroll down to Experience so I can read " + Core.firstName(person.name) + "'s profile");
       }
@@ -154,6 +159,19 @@
     if (r.classYear) { bits.push("Class of " + r.classYear); }
     toast("PennReach: " + (bits.join(" · ") || "read profile"));
     return profile;
+  }
+
+  // Background auto-check: LinkedIn loads lower sections as you scroll, so scroll for it,
+  // but only in a tab you're not looking at.
+  var scrolls = 0;
+  var scrollTimer = null;
+  function autoScroll() {
+    if (scrollTimer || !document.hidden) { return; }
+    scrollTimer = setInterval(function () {
+      window.scrollBy(0, 700);
+      if (++scrolls >= 12 || !onProfilePage()) { clearInterval(scrollTimer); scrollTimer = null; scrolls = 0; }
+      schedule();
+    }, 1200);
   }
 
   var timer = null;

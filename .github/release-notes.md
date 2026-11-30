@@ -9,7 +9,7 @@ Step-by-step guide with pictures and troubleshooting: see the [README](../../#in
 
 ## What's in it
 
-- **People:** collects LinkedIn people-search results as you browse, and keeps incoming seniors at your target firms. When a headline doesn't say, **Open next profile** reads their Experience and Education for you.
+- **People:** collects LinkedIn people-search results as you browse, and keeps incoming seniors at your target firms. When a headline doesn't say, **Open next profile** reads their Experience and Education for you, or turn on optional **Auto-check** to do it in the background (off by default; see the README's account-risk note).
 - **Emails:** looks people up in the Penn Directory in your logged-in tab, lets you pick when a name matches more than one person, and uses the directory's class year when it lists one.
 - **Send:** drafts each email from your template and opens it in your Penn Gmail. You click Send.
 - **Tracker:** replies, coffee chats and follow-ups. Your data stays in your browser.

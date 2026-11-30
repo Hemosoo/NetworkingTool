@@ -79,6 +79,7 @@
   async function reload() {
     state.settings = await Store.getSettings();
     state.people = await Store.allPeople();
+    state.auto = (await chrome.storage.local.get("ui:auto"))["ui:auto"] || {};
   }
 
   function update(url, fields) { return Store.updatePerson(url, fields); }
@@ -97,8 +98,9 @@
 
   function isTyping() {
     var a = document.activeElement;
-    return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT") &&
-      document.getElementById("view").contains(a);
+    var texty = a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" ||
+      (a.tagName === "INPUT" && /^(text|email|number|search|url|tel|)$/i.test(a.type || "")));
+    return texty && document.getElementById("view").contains(a);
   }
 
   var pendingRender = false;
@@ -164,6 +166,9 @@
         text: "'" + String(p.ev.classYear).slice(-2) + (p.ev.yearSource === "directory" ? " · directory" : "") }));
     }
     if (p.ev.source === "profile") { chips.push(el("span", { class: "chip ok", text: "Confirmed on profile" })); }
+    if (!p.kept && p.ev.maybe && (p.autoFailed || 0) >= 2) {
+      chips.push(el("span", { class: "chip bad", text: "Couldn't read automatically: open it yourself" }));
+    }
     if (p.kept) { chips.push(statusChip(p)); }
     else { chips.push(el("span", { class: "chip" + (p.ev.maybe ? " warn" : ""), text: p.ev.reason })); }
     return el("div", { class: "person" },
@@ -222,10 +227,19 @@
 
     if (g.maybe.length) {
       out.push(el("div", { class: "section-title" }, el("span", { text: "Check their profile (" + g.maybe.length + ")" })));
+      var ac = s.autoCheck;
       var mc = el("div", { class: "card" },
-        el("p", { style: "margin-top:0", text: "Their headline doesn't say where they're headed. Open each profile: PennReach reads their Experience and Education and sorts them for you." }),
-        el("button", { class: "btn primary big", onclick: function () { openProfile(g.maybe[g.maybe.length - 1]); } },
-          "Open next profile (" + g.maybe.length + " left)"));
+        el("p", { style: "margin-top:0", text: "Their headline doesn't say where they're headed. PennReach reads their profile's Experience and Education and sorts them for you." }),
+        ac.enabled ? null : el("button", { class: "btn primary big", onclick: function () { openProfile(g.maybe[g.maybe.length - 1]); } },
+          "Open next profile (" + g.maybe.length + " left)"),
+        el("div", { class: "toggle" },
+          el("div", {}, el("div", { class: "label", text: "Auto-check in the background" }),
+            el("div", { class: "sub", text: ac.enabled ? autoStatus(g) : "Off. Opens these profiles for you, slowly, in a background tab." })),
+          el("label", { class: "switch" },
+            el("input", { type: "checkbox", checked: ac.enabled, onchange: function (e) { toggleAutoCheck(e.target); } }),
+            el("span"))),
+        ac.enabled ? el("div", { class: "note", text: "Keep Chrome open. Up to " + ac.perDay + " profiles a day, about one every " +
+          ac.minDelaySec + "–" + ac.maxDelaySec + " seconds. You can keep browsing; just don't close the background LinkedIn tab." }) : null);
       var ml = el("div", { class: "list", style: "margin-top:10px" });
       g.maybe.slice().reverse().forEach(function (p) {
         append(ml, personRow(p, [
@@ -273,6 +287,41 @@
       flash("Refreshed the LinkedIn tab so PennReach can read it. Click Capture again in a moment.", "warn");
     }
   }
+
+  function autoStatus(g) {
+    var a = state.auto || {};
+    var ac = state.settings.autoCheck;
+    var today = (a.day === Core.localDay() ? a.count || 0 : 0) + "/" + ac.perDay + " today";
+    if (a.current) { return "Reading " + a.current.name + "'s profile… (" + today + ")"; }
+    if (a.status === "limit") { return "Daily limit reached (" + today + "). It continues tomorrow."; }
+    var left = g.maybe.filter(function (p) { return (p.autoFailed || 0) < 2; }).length;
+    if (!left) { return "Nobody left to check (" + today + ")."; }
+    var secs = a.nextAt ? Math.max(0, Math.round((a.nextAt - Date.now()) / 1000)) : 0;
+    return "Next profile in about " + Math.max(secs, 5) + "s · " + left + " left (" + today + ")";
+  }
+
+  async function toggleAutoCheck(input) {
+    var s = state.settings;
+    if (input.checked) {
+      var ok = confirm(
+        "Turn on background auto-check?\n\n" +
+        "PennReach will open the profiles in this list one at a time in a background tab: about one every " +
+        s.autoCheck.minDelaySec + "–" + s.autoCheck.maxDelaySec + " seconds, up to " + s.autoCheck.perDay + " a day.\n\n" +
+        "Heads up: LinkedIn's User Agreement doesn't allow automated browsing, and LinkedIn can restrict accounts it flags. " +
+        "The slow pace makes that less likely, but not impossible. The people you check will also see that you viewed their profile.\n\n" +
+        "Only turn this on if you accept that risk.");
+      if (!ok) { input.checked = false; return; }
+    }
+    s.autoCheck = Object.assign({}, s.autoCheck, { enabled: input.checked });
+    await Store.saveSettings(s);
+    chrome.runtime.sendMessage({ type: "autocheck:tick" }).catch(function () {});
+    flash(input.checked ? "Auto-check is on. PennReach will work through the list in the background." : "Auto-check is off.");
+  }
+
+  // Keep the countdown fresh while the panel is open.
+  setInterval(function () {
+    if (state.settings && state.settings.autoCheck.enabled && state.tab === "people") { requestRender(); }
+  }, 5000);
 
   // Opens a profile in one reusable tab; the LinkedIn content script reads it and updates the person.
   async function openProfile(p) {
@@ -673,6 +722,7 @@
       subject: el("input", { type: "text", value: s.template.subject }),
       body: el("textarea", { rows: "12", value: s.template.body }),
       maxPerDay: el("input", { type: "number", value: s.maxPerDay, min: "1", max: "50" }),
+      autoPerDay: el("input", { type: "number", value: s.autoCheck.perDay, min: "1", max: "100" }),
     };
     var placeholders = Object.keys(Core.templateFields({ name: "" }, { firm: "", role: "" }, s.me))
       .map(function (k) { return "{" + k + "}"; }).join(" ");
@@ -693,6 +743,7 @@
         template: { subject: f.subject.value, body: f.body.value },
         maxPerDay: Math.max(1, parseInt(f.maxPerDay.value, 10) || 15),
         collecting: state.settings.collecting,
+        autoCheck: Object.assign({}, state.settings.autoCheck, { perDay: Math.max(1, parseInt(f.autoPerDay.value, 10) || 40) }),
       };
       if (!next.me.name) { flash("Please enter your name.", "bad"); f.name.focus(); return; }
       if (next.me.pennEmail && !Core.isPennEmail(next.me.pennEmail)) { flash("Your email should end in upenn.edu.", "bad"); f.pennEmail.focus(); return; }
@@ -731,7 +782,8 @@
         f.body.value = Core.DEFAULT_TEMPLATE.body;
       } }, "Reset to default template"))));
     out.push(el("div", { class: "card" }, el("h3", { text: "Limits" }),
-      field("Max emails per day", f.maxPerDay, "Small batches get more replies and keep your account out of spam filters.")));
+      field("Max emails per day", f.maxPerDay, "Small batches get more replies and keep your account out of spam filters."),
+      field("Max profiles auto-checked per day", f.autoPerDay, "Only used when background auto-check is on. Lower is safer for your LinkedIn account.")));
     out.push(el("button", { class: "btn primary big", onclick: save }, firstRun ? "Save & start" : "Save settings"));
     if (!firstRun) {
       out.push(el("button", { class: "btn ghost", onclick: function () { go(state.prevTab || "people"); } }, "Cancel"));

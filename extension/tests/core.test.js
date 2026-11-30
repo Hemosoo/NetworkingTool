@@ -205,3 +205,22 @@ test("directory class year: explicit year, class of, or standing", () => {
   assert.equal(Core.parseDirectoryYear("Student - Junior", new Date("2026-11-30")), 2028);
   assert.equal(Core.parseDirectoryYear("Student - Mathematics College of Arts & Sciences"), null);
 });
+
+test("auto-check picks unclear, unchecked people; skips removed, checked and repeatedly failed ones", () => {
+  const s = settings();
+  const u = (slug, extra = {}) => Object.assign({ name: "X " + slug, headline: "Econ @ Penn",
+    linkedin_url: "https://www.linkedin.com/in/" + slug, capturedAt: 1, status: "new" }, extra);
+  const people = [
+    u("clear", { headline: "Incoming Analyst @ Evercore" }),
+    u("checked", { profile: { found: true, hasExperience: true, incoming: null } }),
+    u("removed", { status: "removed" }),
+    u("failed", { autoFailed: 2 }),
+    u("manual", { linkedin_url: "manual:x" }),
+    u("retry", { autoFailed: 1, capturedAt: 0 }),
+    u("fresh", { capturedAt: 5 }),
+  ];
+  assert.equal(Core.nextToAutoCheck(people, s).linkedin_url.split("/").pop(), "fresh");
+  assert.equal(Core.nextToAutoCheck(people.filter((p) => !p.linkedin_url.endsWith("fresh")), s).linkedin_url.split("/").pop(), "retry");
+  assert.equal(Core.nextToAutoCheck([people[0], people[1]], s), null);
+  assert.equal(Core.defaultSettings().autoCheck.enabled, false, "off by default");
+});

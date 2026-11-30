@@ -20,6 +20,7 @@
       template: Object.assign({}, d.template, saved.template),
       maxPerDay: saved.maxPerDay != null ? saved.maxPerDay : d.maxPerDay,
       collecting: saved.collecting != null ? saved.collecting : d.collecting,
+      autoCheck: Object.assign({}, d.autoCheck, saved.autoCheck),
     };
   }
 
