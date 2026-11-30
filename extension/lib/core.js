@@ -77,7 +77,7 @@
       maxPerDay: 15,
       collecting: true,
       // Background profile checks. Off by default: automated browsing is against LinkedIn's terms.
-      autoCheck: { enabled: false, perDay: 40, minDelaySec: 30, maxDelaySec: 60 },
+      autoCheck: { enabled: false, perDay: 40, minDelaySec: 5, maxDelaySec: 10 },
     };
   }
 

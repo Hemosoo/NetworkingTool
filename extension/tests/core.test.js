@@ -223,4 +223,5 @@ test("auto-check picks unclear, unchecked people; skips removed, checked and rep
   assert.equal(Core.nextToAutoCheck(people.filter((p) => !p.linkedin_url.endsWith("fresh")), s).linkedin_url.split("/").pop(), "retry");
   assert.equal(Core.nextToAutoCheck([people[0], people[1]], s), null);
   assert.equal(Core.defaultSettings().autoCheck.enabled, false, "off by default");
+  assert.deepEqual([Core.defaultSettings().autoCheck.minDelaySec, Core.defaultSettings().autoCheck.maxDelaySec, Core.defaultSettings().autoCheck.perDay], [5, 10, 40]);
 });

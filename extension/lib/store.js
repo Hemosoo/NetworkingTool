@@ -20,8 +20,14 @@
       template: Object.assign({}, d.template, saved.template),
       maxPerDay: saved.maxPerDay != null ? saved.maxPerDay : d.maxPerDay,
       collecting: saved.collecting != null ? saved.collecting : d.collecting,
-      autoCheck: Object.assign({}, d.autoCheck, saved.autoCheck),
+      autoCheck: migrateAutoCheck(Object.assign({}, d.autoCheck, saved.autoCheck), d.autoCheck),
     };
+  }
+
+  // v0.3.0 stored a 30-60s pace; v0.3.1+ uses 5-10s. Move people off the old default.
+  function migrateAutoCheck(ac, d) {
+    if (ac.minDelaySec === 30 && ac.maxDelaySec === 60) { ac.minDelaySec = d.minDelaySec; ac.maxDelaySec = d.maxDelaySec; }
+    return ac;
   }
 
   async function getSettings() {

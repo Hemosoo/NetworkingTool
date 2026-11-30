@@ -51,8 +51,8 @@ async function openInBackground(s, url) {
 }
 
 function randomDelay(cfg) {
-  var lo = Math.max(5, cfg.minDelaySec || 30);
-  var hi = Math.max(lo, cfg.maxDelaySec || 60);
+  var lo = Math.max(3, cfg.minDelaySec || 5);
+  var hi = Math.max(lo, cfg.maxDelaySec || 10);
   return (lo + Math.random() * (hi - lo)) * 1000;
 }
 
