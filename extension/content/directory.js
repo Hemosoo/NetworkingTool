@@ -119,6 +119,8 @@
     var found = 0;
     var picks = 0;
     var none = 0;
+    var wrongYear = 0;
+    var years = (await Store.getSettings()).targeting.gradYears || [];
     for (var i = 0; i < people.length; i++) {
       var p = people[i];
       report({ type: "lookupProgress", done: i, total: people.length, name: p.first + " " + p.last });
@@ -143,6 +145,7 @@
           await Store.updatePerson(p.url, { status: "ready", email: pick.email, directoryName: pick.match.name,
             directoryInfo: pick.match.affiliation, directoryYear: pick.match.year || null });
           found++;
+          if (pick.match.year && years.length && years.indexOf(pick.match.year) < 0) { wrongYear++; }
         }
       } else if (pick.candidates) {
         await Store.updatePerson(p.url, { status: "pick", candidates: pick.candidates });
@@ -153,7 +156,7 @@
       }
       if (i < people.length - 1) { await sleep(2500 + Math.random() * 2500); }
     }
-    report({ type: "lookupDone", found: found, picks: picks, none: none, total: people.length });
+    report({ type: "lookupDone", found: found, picks: picks, none: none, wrongYear: wrongYear, total: people.length });
   }
 
   chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {

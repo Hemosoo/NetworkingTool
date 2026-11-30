@@ -231,7 +231,9 @@
       });
       found.push({
         firm: firm, company: company, role: titles[titles.length - 1] || "",
-        start: d.start.toISOString().slice(0, 7), intern: INTERN_RE.test(ctx),
+        start: d.start.toISOString().slice(0, 7),
+        // A future role that ends within ~4 months is a summer internship, whatever the title says.
+        intern: INTERN_RE.test(ctx) || !!(d.end && d.end - d.start < 130 * 86400000),
       });
     }
     return found.filter(function (f) { return f.firm && !f.intern; })[0] ||
@@ -280,6 +282,14 @@
     return null;
   }
 
+  // "Sophomore", "Freshman", "First-year" in a headline. ("Senior"/"Junior" also appear in job
+  // titles like "Senior Analyst", so those aren't trusted.)
+  function standingYear(text, now) {
+    var m = /\b(sophomore|freshman|first[- ]year)\b/i.exec(String(text || ""));
+    if (!m) { return null; }
+    return currentSeniorYear(now) + (/sophomore/i.test(m[1]) ? 2 : 3);
+  }
+
   /**
    * Decide whether a captured person matches the targeting settings, using (in order of trust)
    * the Penn Directory, their profile page, and their search-result headline.
@@ -301,14 +311,19 @@
       isIncoming = true;
       source = "profile";
     }
-    var classYear = person.directoryYear || (prof && prof.classYear) || hp.classYear || null;
-    var yearSource = person.directoryYear ? "directory" : prof && prof.classYear ? "profile" : hp.classYear ? "headline" : "";
+    var headYear = hp.classYear || standingYear(person.headline || "");
+    var classYear = person.directoryYear || (prof && prof.classYear) || headYear || null;
+    var yearSource = person.directoryYear ? "directory" : prof && prof.classYear ? "profile" : headYear ? "headline" : "";
     var out = { firm: firm, role: role, classYear: classYear, keep: false, maybe: false, reason: "",
       source: source, yearSource: yearSource };
     var generic = !hp.firm && !hp.isIncoming && STUDENTISH_RE.test(person.headline || "");
 
+    var wrongYear = t.gradYears.length && classYear && t.gradYears.indexOf(classYear) < 0;
     if (!person.headline && !prof) {
       out.reason = "No headline captured";
+    } else if (wrongYear) {
+      // Checked first, so underclassmen never get queued for a profile check.
+      out.reason = "Class of " + classYear + (yearSource === "directory" ? " (Penn Directory)" : yearSource === "profile" ? " (profile)" : "");
     } else if (inc && !inc.firm && !hp.firm) {
       out.reason = "Incoming at " + (inc.company || "another company") + " (not a target firm)";
     } else if (t.firms.length && !firm) {
@@ -319,10 +334,12 @@
       if (prof && prof.hasExperience) { out.reason = "Profile shows no upcoming role"; }
       else if (!prof) { out.maybe = true; out.reason = "Headline doesn't say incoming"; }
       else { out.reason = "Doesn't say incoming/returning"; }
-    } else if (t.gradYears.length && classYear && t.gradYears.indexOf(classYear) < 0) {
-      out.reason = "Class of " + classYear + (yearSource === "directory" ? " (Penn Directory)" : yearSource === "profile" ? " (profile)" : "");
-    } else if (t.excludeInterns && (INTERN_RE.test(role) || (source === "profile" && inc && inc.intern))) {
-      out.reason = "Internship (" + (role || "summer role") + ")";
+    } else if (t.excludeInterns && (INTERN_RE.test(role) || (inc && inc.intern))) {
+      out.reason = "Internship (" + (role || (inc && inc.role) || "summer role") + ")";
+    } else if (t.gradYears.length && !classYear && !prof) {
+      // Looks right, but nothing shows they're a senior yet: confirm before counting them.
+      out.maybe = true;
+      out.reason = "Class year not confirmed yet";
     } else {
       out.keep = true;
     }
@@ -452,7 +469,15 @@
       if (String(p.linkedin_url || "").indexOf("https://www.linkedin.com/in/") !== 0) { return false; }
       return evaluate(p, settings).maybe;
     });
-    queue.sort(function (a, b) { return (a.autoFailed || 0) - (b.autoFailed || 0) || (a.capturedAt || 0) - (b.capturedAt || 0); });
+    // Most promising first: people who only need their class year confirmed (target firm + incoming).
+    var years = settings.targeting.gradYears || [];
+    var rank = function (p) {
+      if (p.directoryYear && years.indexOf(p.directoryYear) >= 0) { return 0; } // confirmed senior, job unclear
+      return /^Class year/.test(evaluate(p, settings).reason) ? 1 : 2;
+    };
+    queue.sort(function (a, b) {
+      return (a.autoFailed || 0) - (b.autoFailed || 0) || rank(a) - rank(b) || (a.capturedAt || 0) - (b.capturedAt || 0);
+    });
     return queue[0] || null;
   }
 

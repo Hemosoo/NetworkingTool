@@ -31,6 +31,8 @@ ${card("jordan-lee-example", "Jordan Lee", "Incoming IB Analyst @ Goldman Sachs 
 ${card("riley-park-example", "Riley Park", "Incoming SWE Intern @ Jane Street", "Wilmington, DE")}
 ${card("casey-nguyen-example", "Casey Nguyen", "Student at the University of Pennsylvania", "Philadelphia, PA")}
 ${card("morgan-reyes-example", "Morgan Reyes", "Econ @ Penn", "Philadelphia, PA")}
+${card("avery-kim-example", "Avery Kim", "Sophomore @ Penn | Incoming @ Jane Street", "Philadelphia, PA")}
+${card("drew-okafor-example", "Drew Okafor", "CS @ Penn", "Philadelphia, PA")}
 ${card("sam-ortiz-example", "Sam Ortiz", "Wharton Undergraduate", "Philadelphia, PA",
   "<p>Summary: …thrilled to be joining as an incoming analyst at Moelis next summer…</p>")}
 </div></main></body></html>`;
@@ -40,6 +42,15 @@ const VH = 'style="position:absolute;width:1px;height:1px;overflow:hidden;clip:r
 const section = (title, items) => `<section><h2><span aria-hidden="true">${title}</span><span ${VH}>${title}</span></h2><ul>${
   items.map((lines) => `<li>${lines.map((l) => `<div><span aria-hidden="true">${l}</span><span ${VH}>${l}</span></div>`).join("")}</li>`).join("")}</ul></section>`;
 const PROFILES = {
+  "drew-okafor-example": ["Drew Okafor", "CS @ Penn",
+    [["Software Engineer", "Jane Street · Full-time", "Aug 2027 - Present", "New York, New York"]],
+    [["University of Pennsylvania", "BSE, Computer Science", "2023 - 2027"]]],
+  "taylor-brooks-example": ["Taylor Brooks", "Stats @ Penn | Incoming @ Jane Street",
+    [["Quantitative Trader", "Jane Street · Full-time", "Aug 2027 - Present", "New York, New York"]],
+    [["University of Pennsylvania", "Bachelor of Arts - BA, Statistics", "2023 - 2027"]]],
+  "sam-ortiz-example": ["Sam Ortiz", "Wharton Undergraduate",
+    [["Summer Analyst", "Moelis & Company · Full-time", "Jun 2027 - Aug 2027"]],
+    [["The Wharton School", "BS, Economics", "2025 - 2029"]]],
   "morgan-reyes-example": ["Morgan Reyes", "Econ @ Penn",
     [["Analyst", "Evercore · Full-time", "Jul 2027 - Present", "New York, New York"],
      ["Summer Analyst", "Evercore · Internship", "Jun 2026 - Aug 2026 · 3 mos"]],
@@ -59,6 +70,8 @@ const profilePage = (slug) => {
 const DIRECTORY_DB = {
   brooks: [["Brooks, Taylor Ann", "Student - Mathematics, Class of 2027 College of Arts & Sciences", "tbrooks@sas.upenn.edu"]],
   reyes: [["Reyes, Morgan Lee", "Student - Economics, Class of 2028", "mreyes@sas.upenn.edu"]],
+  ortiz: [["Ortiz, Sam", "Student - Wharton Undergraduate, Class of 2029", "sortiz@wharton.upenn.edu"]],
+  okafor: [["Okafor, Drew", "Student - Computer Science, Class of 2027 SEAS", "dokafor@seas.upenn.edu"]],
   lee: [["Lee, Jordan A", "Student - Finance Wharton", "jlee1@wharton.upenn.edu"],
         ["Lee, Jordan B", "Student - CIS SEAS", "jlee2@seas.upenn.edu"]],
 };
@@ -145,70 +158,21 @@ async function main() {
   await li.goto("https://www.linkedin.com/search/results/people/?keywords=incoming");
   await li.locator("#pennreach-toast").waitFor({ state: "attached", timeout: 10000 });
   await panel.bringToFront();
-  try { await panel.getByText("Matches (3)").waitFor({ timeout: 10000 }); } catch (e) { console.log("PANEL:", (await panel.locator("main").innerText()).slice(0, 1500)); console.log("STORE:", JSON.stringify(await sw.evaluate(() => chrome.storage.local.get(null))).slice(0, 2000)); throw e; }
+  try { await panel.getByText("Matches (1)").waitFor({ timeout: 10000 }); } catch (e) { console.log("PANEL:", (await panel.locator("main").innerText()).slice(0, 1500)); console.log("STORE:", JSON.stringify(await sw.evaluate(() => chrome.storage.local.get(null))).slice(0, 2000)); throw e; }
   assert.equal(await panel.locator(".person .name", { hasText: "Pat Mutual" }).count(), 0, "mutual connections are not people");
-  await panel.getByText("Check their profile (2)").waitFor();
+  await panel.getByText("Check their profile (5)").waitFor();
+  await panel.locator(".person", { hasText: "Taylor Brooks" }).getByText("Class year not confirmed yet").waitFor();
   assert.match(await panel.locator(".person", { hasText: "Sam Ortiz" }).innerText(), /Moelis/, "snippet line counts");
-  await panel.getByText("Filtered out (1)").click();
+  await panel.getByText("Filtered out (2)").click();
   await panel.getByText("Internship (SWE Intern)").waitFor();
+  await panel.locator(".person", { hasText: "Avery Kim" }).getByText("Class of 2029").waitFor();
   await panel.locator("#flash").evaluate((e) => { e.hidden = true; });
   await shot("02-people.png");
-  console.log("✓ auto-collect: 3 matches (one via snippet), 2 to check, 1 intern filtered, mutual ignored");
+  console.log("✓ auto-collect: 1 confirmed match, 5 to check (2 only need their year), sophomore + intern filtered at once");
 
-  // 2b. Check unclear people by opening their profiles
-  const morganRow = panel.locator(".person", { hasText: "Morgan Reyes" });
-  await morganRow.getByRole("button", { name: "Open" }).click();
-  let profTab = null;
-  for (let i = 0; i < 50 && !profTab; i++) {
-    profTab = ctx.pages().find((p) => p.url().includes("/in/morgan-reyes-example"));
-    if (!profTab) { await panel.waitForTimeout(100); }
-  }
-  assert.ok(profTab, "profile tab opened");
-  await profTab.goto("https://www.linkedin.com/in/morgan-reyes-example/"); // route the extension-opened tab
-  await profTab.locator("#pennreach-toast", { hasText: "Evercore" }).waitFor({ timeout: 10000 });
-  await panel.bringToFront();
-  await panel.getByText("Matches (4)").waitFor({ timeout: 10000 });
-  await panel.locator(".person", { hasText: "Morgan Reyes" }).getByText("Confirmed on profile").waitFor();
-  console.log("✓ manual profile check: Evercore role + class year read from profile");
-
-  // 2c. Background auto-check reads the remaining unclear profile with no clicks.
-  // (Pre-create the background tab so Playwright's mock routing applies to it.)
-  const autoTab = await ctx.newPage();
-  await autoTab.goto("about:blank");
-  await panel.bringToFront();
-  await panel.evaluate(async () => {
-    const { settings } = await chrome.storage.local.get("settings");
-    settings.autoCheck = Object.assign({}, settings.autoCheck, { minDelaySec: 5, maxDelaySec: 5 });
-    await chrome.storage.local.set({ settings });
-  });
-  await panel.waitForTimeout(500); // let the scheduler handle that settings change first
-  await panel.evaluate(async () => {
-    const tabs = await chrome.tabs.query({ url: "about:blank" });
-    await chrome.storage.local.set({ "ui:auto": { tabId: tabs[0].id } });
-  });
-  assert.equal(await panel.getByRole("button", { name: /Open next profile/ }).count(), 1);
-  let warned = "";
-  panel.once("dialog", (d) => { warned = d.message(); d.accept(); });
-  await panel.locator(".toggle", { hasText: "Auto-check in the background" }).locator(".switch").click();
-  await panel.getByText("Auto-check is on").waitFor();
-  assert.match(warned, /LinkedIn's User Agreement/, "risk warning shown before enabling");
-  try { await panel.getByText("Profile shows no upcoming role").waitFor({ timeout: 30000 }); } catch (e) {
-    console.log("AUTO:", JSON.stringify(await panel.evaluate(async () => {
-      const all = await chrome.storage.local.get(null);
-      return { auto: all["ui:auto"], checking: all["ui:checking"], casey: all["p:https://www.linkedin.com/in/casey-nguyen-example"],
-        tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.url, t.status]) };
-    }), null, 1));
-    console.log("PAGES:", ctx.pages().map((pg) => pg.url()));
-    throw e;
-  }
-  const autoState = await panel.evaluate(async () => (await chrome.storage.local.get("ui:auto"))["ui:auto"]);
-  assert.equal(autoState.lastResult && autoState.lastResult.ok, true);
-  assert.equal(await panel.getByText(/Check their profile \(/).count(), 0);
-  console.log("✓ background auto-check: warning shown, profile read without clicks, no-role profile filtered");
-
-  // 3. Find emails: first run opens the directory, then logged out, then logged in
-  await panel.getByRole("button", { name: /Next: find 4 Penn emails/ }).click();
-  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
+  // 3. Penn Directory first: emails + class years for matches AND unclear people, before any profile checks.
+  await panel.getByText("check class years in the Penn Directory first").waitFor();
+  await panel.getByRole("button", { name: "Look up 6 now →" }).click();
   await panel.getByText(/Opened the Penn Directory/).waitFor();
   let dirTab = null;
   for (let i = 0; i < 50 && !dirTab; i++) {
@@ -219,25 +183,75 @@ async function main() {
   // Tabs the extension opens skip Playwright's routing on their first load; reload through the mock.
   await dirTab.goto("https://directory.apps.upenn.edu/directory/jsp/fast.do");
   await panel.bringToFront();
-  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
+  await panel.getByRole("button", { name: "Look up 6 people" }).click();
   await panel.getByText(/not logged in to the Penn Directory/).waitFor({ timeout: 15000 });
   console.log("✓ logged-out directory detected");
 
   loggedIn = true;
   await panel.bringToFront();
-  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
-  await panel.getByText(/Done: found 2 emails, 1 need you to choose, 1 not found/).waitFor({ timeout: 45000 });
+  await panel.getByRole("button", { name: /^Look up \d+ people$/ }).click();
+  await panel.getByText(/Done: found 4 emails, 1 need you to choose.* 2 aren't graduating in 2027/).waitFor({ timeout: 60000 });
   await panel.getByText("Choose the right person (1)").waitFor();
   await shot("03-emails.png");
   await panel.locator(".candidate", { hasText: "jlee2@seas.upenn.edu" }).getByRole("button", { name: "Use" }).click();
   await panel.getByText("Found (2)").waitFor();
   assert.ok(directoryRequests.includes("POST"));
   await panel.getByText("Penn Directory: Student - Mathematics, Class of 2027 College of Arts & Sciences").waitFor();
-  console.log("✓ directory lookup: auto-match, pick between namesakes, not-found, directory info shown");
+  console.log("✓ directory first: emails found, namesake picked, directory info shown");
+
   await panel.getByRole("tab", { name: "1. People" }).click();
+  await panel.getByText("Matches (2)").waitFor(); // Jordan + Taylor (headline firm + directory 2027)
   await panel.getByText("Class of 2028 (Penn Directory)").waitFor();
+  await panel.getByText("Class of 2029 (Penn Directory)").waitFor();
+  await panel.getByText("Check their profile (2)").waitFor(); // Drew (confirmed 2027, job unclear) + Casey (no listing)
+  console.log("✓ directory class years: 2 non-seniors dropped with no LinkedIn visit; Taylor confirmed");
+
+  // 3b. Manual profile check for the one person the directory couldn't place
+  await panel.locator(".person", { hasText: "Casey Nguyen" }).getByRole("button", { name: "Open" }).click();
+  let profTab = null;
+  for (let i = 0; i < 50 && !profTab; i++) {
+    profTab = ctx.pages().find((p) => p.url().includes("/in/casey-nguyen-example"));
+    if (!profTab) { await panel.waitForTimeout(100); }
+  }
+  assert.ok(profTab, "profile tab opened");
+  await profTab.goto("https://www.linkedin.com/in/casey-nguyen-example/"); // route the extension-opened tab
+  await profTab.locator("#pennreach-toast", { hasText: "Class of 2028" }).waitFor({ timeout: 10000 });
+  await panel.bringToFront();
+  await panel.getByText("Class of 2028 (profile)").waitFor({ timeout: 10000 });
+  console.log("✓ manual profile check: class year read from Education");
+
+  // 3c. Background auto-check reads the remaining confirmed senior's profile with no clicks.
+  // (Pre-create the background tab so Playwright's mock routing applies to it.)
+  const autoTab = await ctx.newPage();
+  await autoTab.goto("about:blank");
+  await panel.bringToFront();
+  await panel.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    settings.autoCheck = Object.assign({}, settings.autoCheck, { minDelaySec: 3, maxDelaySec: 3 });
+    await chrome.storage.local.set({ settings });
+  });
+  await panel.waitForTimeout(500); // let the scheduler handle that settings change first
+  await panel.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: "about:blank" });
+    await chrome.storage.local.set({ "ui:auto": { tabId: tabs[0].id } });
+  });
+  let warned = "";
+  panel.once("dialog", (d) => { warned = d.message(); d.accept(); });
+  await panel.locator(".toggle", { hasText: "Auto-check in the background" }).locator(".switch").click();
+  await panel.getByText("Auto-check is on").waitFor();
+  assert.match(warned, /LinkedIn's User Agreement/, "risk warning shown before enabling");
+  try { await panel.getByText("Matches (3)").waitFor({ timeout: 45000 }); } catch (e) {
+    console.log("AUTO:", JSON.stringify(await panel.evaluate(async () => {
+      const all = await chrome.storage.local.get(null);
+      return { auto: all["ui:auto"], checking: all["ui:checking"], drew: all["p:https://www.linkedin.com/in/drew-okafor-example"] };
+    }), null, 1));
+    throw e;
+  }
+  await panel.locator(".person", { hasText: "Drew Okafor" }).getByText("Confirmed on profile").waitFor();
+  assert.equal(await panel.getByText(/Check their profile \(/).count(), 0);
+  console.log("✓ background auto-check: confirmed senior's Jane Street role read without clicks");
   await panel.getByRole("tab", { name: "2. Emails" }).click();
-  console.log("✓ Penn Directory class year overrides LinkedIn (class of 2028 filtered)");
+  await panel.getByText("Found (3)").waitFor();
 
   // 4. Send via Gmail
   await panel.getByRole("button", { name: "Next: review & send →" }).click();

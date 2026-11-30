@@ -66,6 +66,7 @@
       filtered: all.filter(function (p) { return !p.kept && !p.ev.maybe && p.status !== "removed"; }),
       maybe: all.filter(function (p) { return !p.kept && p.ev.maybe && p.status !== "removed"; }),
       needEmail: st("new"),
+      needLookup: all.filter(function (p) { return (p.kept || p.ev.maybe) && p.status === "new" && p.status !== "removed"; }),
       pick: st("pick"),
       noEmail: st("no_email"),
       found: kept.filter(function (p) { return p.email && p.status !== "do_not_contact"; }),
@@ -125,7 +126,7 @@
       b.setAttribute("aria-selected", String(t === state.tab));
       var old = b.querySelector(".badge");
       if (old) { old.remove(); }
-      var n = t === "people" ? g.maybe.length : t === "emails" ? g.needEmail.length + g.pick.length : t === "send" ? g.toSend.length : 0;
+      var n = t === "people" ? g.maybe.length : t === "emails" ? g.needLookup.length + g.pick.length : t === "send" ? g.toSend.length : 0;
       if (n) { b.appendChild(el("span", { class: "badge", text: String(n) })); }
     });
     document.getElementById("settings-btn").classList.toggle("active", state.tab === "settings");
@@ -228,8 +229,14 @@
     if (g.maybe.length) {
       out.push(el("div", { class: "section-title" }, el("span", { text: "Check their profile (" + g.maybe.length + ")" })));
       var ac = s.autoCheck;
+      var unlooked = g.maybe.filter(function (p) { return p.status === "new" && Core.searchName(p.name); });
       var mc = el("div", { class: "card" },
-        el("p", { style: "margin-top:0", text: "Their headline doesn't say where they're headed. PennReach reads their profile's Experience and Education and sorts them for you." }),
+        el("p", { style: "margin-top:0", text: "Their headline doesn't show where they're headed or their class year." }),
+        unlooked.length ? el("div", { class: "flash warn", style: "margin:0 0 10px" },
+          el("b", { text: "Step 1: " }), "check class years in the Penn Directory first, so non-seniors drop out without opening LinkedIn. ",
+          el("button", { class: "linkish", onclick: function () { go("emails"); findEmails(); } },
+            "Look up " + g.needLookup.length + " now →")) : null,
+        el("p", { text: (unlooked.length ? "Step 2: " : "") + "PennReach reads each remaining profile's Experience and Education and sorts them for you." }),
         ac.enabled ? null : el("button", { class: "btn primary big", onclick: function () { openProfile(g.maybe[g.maybe.length - 1]); } },
           "Open next profile (" + g.maybe.length + " left)"),
         el("div", { class: "toggle" },
@@ -264,9 +271,9 @@
       out.push(det);
     }
 
-    if (g.needEmail.length) {
+    if (g.needLookup.length) {
       out.push(el("button", { class: "btn primary big", onclick: function () { go("emails"); } },
-        "Next: find " + g.needEmail.length + " Penn email" + (g.needEmail.length === 1 ? "" : "s") + " →"));
+        "Next: look up " + g.needLookup.length + " in the Penn Directory →"));
     }
     return out;
   }
@@ -343,14 +350,14 @@
     var L = state.lookup;
     var hero = el("div", { class: "card hero" },
       el("h2", { text: "Find Penn emails" }),
-      el("p", { text: "PennReach looks each person up in the Penn Directory for you. Student emails only show when you're logged in, so sign in with your PennKey the first time." }));
+      el("p", { text: "PennReach looks each person up in the Penn Directory: it finds their email and checks their class year, so non-seniors drop out before any LinkedIn profile checks. Student emails only show when you're logged in, so sign in with your PennKey the first time." }));
     if (L.running) {
       var pct = L.total ? Math.round((L.done / L.total) * 100) : 0;
       append(hero, el("div", { class: "progress" }, el("div", { style: "width:" + pct + "%" })));
       append(hero, el("div", { class: "note", text: "Looking up " + Math.min(L.done + 1, L.total) + " of " + L.total + (L.name ? ": " + L.name : "") + "…" }));
     } else {
-      append(hero, el("button", { class: "btn primary big", disabled: !g.needEmail.length, onclick: findEmails },
-        g.needEmail.length ? "Find emails for " + g.needEmail.length + " " + (g.needEmail.length === 1 ? "person" : "people") : "Everyone has been looked up"));
+      append(hero, el("button", { class: "btn primary big", disabled: !g.needLookup.length, onclick: findEmails },
+        g.needLookup.length ? "Look up " + g.needLookup.length + " " + (g.needLookup.length === 1 ? "person" : "people") : "Everyone has been looked up"));
       append(hero, el("div", { class: "row", style: "margin-top:8px" },
         el("button", { class: "linkish", onclick: function () { openDirectory(true); } }, "Open the Penn Directory")));
     }
@@ -443,8 +450,8 @@
   async function findEmails() {
     var g = groups();
     var queue = [];
-    for (var i = 0; i < g.needEmail.length; i++) {
-      var p = g.needEmail[i];
+    for (var i = 0; i < g.needLookup.length; i++) {
+      var p = g.needLookup[i];
       var n = Core.searchName(p.name);
       if (n) { queue.push({ url: p.linkedin_url, name: p.name, first: n.first, last: n.last }); }
       else { await update(p.linkedin_url, { status: "no_email" }); } // e.g. "Jane D."
@@ -454,7 +461,7 @@
     var tab = await findDirectoryTab();
     if (!tab) {
       await chrome.tabs.create({ url: DIRECTORY_URL, active: true });
-      L.message = "Opened the Penn Directory. Click “Log in” at the top of that page and sign in with your PennKey, then come back and click Find emails again.";
+      L.message = "Opened the Penn Directory. Click “Log in” at the top of that page and sign in with your PennKey, then come back and click Look up again.";
       L.kind = "warn";
       render();
       return;
@@ -466,7 +473,7 @@
       render();
     } catch (e) {
       await chrome.tabs.reload(tab.id);
-      L.message = "Refreshed the directory tab so PennReach can use it. Make sure you're logged in, then click Find emails again.";
+      L.message = "Refreshed the directory tab so PennReach can use it. Make sure you're logged in, then click Look up again.";
       L.kind = "warn";
       render();
     }
@@ -481,7 +488,7 @@
     } else if (msg.type === "lookupDone") {
       L.running = false;
       if (msg.notLoggedIn) {
-        L.message = "You're not logged in to the Penn Directory, so emails are hidden. In the directory tab, click “Log in” at the top and sign in with your PennKey, then click Find emails again.";
+        L.message = "You're not logged in to the Penn Directory, so emails are hidden. In the directory tab, click “Log in” at the top and sign in with your PennKey, then click Look up again.";
         L.kind = "warn";
         var tab = await findDirectoryTab();
         if (tab) { chrome.tabs.update(tab.id, { active: true }); }
@@ -491,7 +498,9 @@
       } else {
         L.message = "Done: found " + msg.found + " email" + (msg.found === 1 ? "" : "s") +
           (msg.picks ? ", " + msg.picks + " need you to choose" : "") +
-          (msg.none ? ", " + msg.none + " not found" : "") + ".";
+          (msg.none ? ", " + msg.none + " not found" : "") + "." +
+          (msg.wrongYear ? " " + msg.wrongYear + (msg.wrongYear === 1 ? " isn't" : " aren't") + " graduating in " +
+            (state.settings.targeting.gradYears[0] || "your target year") + ", so they were filtered out." : "");
         L.kind = "";
       }
       requestRender();
@@ -503,7 +512,7 @@
     var L = state.lookup;
     if (L.running && Date.now() - L.lastTick > 45000) {
       L.running = false;
-      L.message = "The lookup stopped responding (was the directory tab closed?). Click Find emails to continue.";
+      L.message = "The lookup stopped responding (was the directory tab closed?). Click Look up to continue.";
       L.kind = "warn";
       requestRender();
     }

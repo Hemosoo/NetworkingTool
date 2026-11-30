@@ -46,7 +46,10 @@ test("class years", () => {
 test("evaluate keeps incoming seniors at target firms and explains the rest", () => {
   const s = settings();
   const ev = (headline) => Core.evaluate({ name: "X Y", headline }, s);
-  assert.equal(ev("Stats @ Penn | Incoming @ Jane Street").keep, true);
+  assert.equal(ev("Stats @ Penn '27 | Incoming @ Jane Street").keep, true);
+  // Looks right but no class year anywhere yet: confirm before counting as a match.
+  assert.equal(ev("Stats @ Penn | Incoming @ Jane Street").maybe, true);
+  assert.equal(ev("Stats @ Penn | Incoming @ Jane Street").reason, "Class year not confirmed yet");
   assert.equal(ev("Incoming Analyst at Some Startup").reason, "Not at a target firm");
   assert.equal(ev("Analyst at Accenture").reason, "Not at a target firm");
   assert.equal(ev("Analyst at Accenture").maybe, false);
@@ -211,7 +214,7 @@ test("auto-check picks unclear, unchecked people; skips removed, checked and rep
   const u = (slug, extra = {}) => Object.assign({ name: "X " + slug, headline: "Econ @ Penn",
     linkedin_url: "https://www.linkedin.com/in/" + slug, capturedAt: 1, status: "new" }, extra);
   const people = [
-    u("clear", { headline: "Incoming Analyst @ Evercore" }),
+    u("clear", { headline: "Incoming Analyst @ Evercore | W'27" }),
     u("checked", { profile: { found: true, hasExperience: true, incoming: null } }),
     u("removed", { status: "removed" }),
     u("failed", { autoFailed: 2 }),
@@ -224,4 +227,31 @@ test("auto-check picks unclear, unchecked people; skips removed, checked and rep
   assert.equal(Core.nextToAutoCheck([people[0], people[1]], s), null);
   assert.equal(Core.defaultSettings().autoCheck.enabled, false, "off by default");
   assert.deepEqual([Core.defaultSettings().autoCheck.minDelaySec, Core.defaultSettings().autoCheck.maxDelaySec, Core.defaultSettings().autoCheck.perDay], [5, 10, 40]);
+});
+
+test("underclassmen are filtered before any profile check", () => {
+  const s = settings();
+  const ev = (headline) => Core.evaluate({ name: "X Y", headline }, s);
+  assert.equal(ev("Sophomore @ Penn | Incoming @ Jane Street").reason, "Class of 2029");
+  assert.equal(ev("First-year at Wharton").reason, "Class of 2030");
+  assert.equal(ev("Econ @ Penn C'29").reason, "Class of 2029");
+  assert.equal(ev("Econ @ Penn C'29").maybe, false, "never queued for a profile check");
+  assert.notEqual(ev("Senior Analyst at Goldman Sachs").reason, "Class of 2027", "'Senior' in a job title is not a class year");
+});
+
+test("profile: a short future role counts as an internship even without the word", () => {
+  const r = Core.parseProfileText(PROFILE(["Software Engineer", "Google · Full-time", "Jun 2027 - Aug 2027"],
+    ["University of Pennsylvania", "2025 - 2029"]), ["Google"], NOW);
+  assert.equal(r.incoming.intern, true);
+  assert.equal(r.classYear, 2029);
+  const s = settings(); s.targeting.firms = ["Google"];
+  const ev = Core.evaluate({ name: "X Y", headline: "CS @ Penn | Incoming SWE @ Google", profile: Object.assign({ checkedAt: 1 }, r) }, s);
+  assert.equal(ev.reason, "Class of 2029 (profile)");
+});
+
+test("auto-check does year confirmations before vaguer profiles", () => {
+  const s = settings();
+  const vague = { name: "A B", headline: "Econ @ Penn", linkedin_url: "https://www.linkedin.com/in/vague", capturedAt: 1, status: "new" };
+  const yearOnly = { name: "C D", headline: "Incoming @ Jane Street", linkedin_url: "https://www.linkedin.com/in/yearonly", capturedAt: 9, status: "new" };
+  assert.equal(Core.nextToAutoCheck([vague, yearOnly], s).linkedin_url, yearOnly.linkedin_url);
 });
