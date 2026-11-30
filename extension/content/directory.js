@@ -104,7 +104,9 @@
         e = e.toLowerCase();
         if (emails.indexOf(e) < 0) { emails.push(e); }
       });
-      rows.push({ name: clean(cells[0].textContent), affiliation: clean(cells[1].textContent), email: emails.join(" ") });
+      var affiliation = clean(cells[1].textContent);
+      rows.push({ name: clean(cells[0].textContent), affiliation: affiliation, email: emails.join(" "),
+        year: Core.parseDirectoryYear(affiliation + " " + clean(cells[0].textContent)) });
     });
     return { rows: rows, loginWall: loginWall };
   }
@@ -138,7 +140,8 @@
         if (blocked) {
           await Store.updatePerson(p.url, { status: "do_not_contact", email: pick.email, note: blocked });
         } else {
-          await Store.updatePerson(p.url, { status: "ready", email: pick.email, directoryName: pick.match.name });
+          await Store.updatePerson(p.url, { status: "ready", email: pick.email, directoryName: pick.match.name,
+            directoryInfo: pick.match.affiliation, directoryYear: pick.match.year || null });
           found++;
         }
       } else if (pick.candidates) {

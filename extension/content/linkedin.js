@@ -63,6 +63,13 @@
       for (var j = 0; j < lines.length; j++) {
         if (/^(current|past):/i.test(lines[j])) { headline += " | " + lines[j]; break; }
       }
+      // LinkedIn shows a snippet line when the search word matched deeper in the profile
+      // ("…incoming analyst at Goldman Sachs…"). Keep it: the headline alone often doesn't say.
+      if (!/\b(incoming|returning)\b/i.test(headline)) {
+        for (var k = 1; k < lines.length; k++) {
+          if (/\b(incoming|returning)\b/i.test(lines[k]) && lines[k].length < 300) { headline += " | " + lines[k]; break; }
+        }
+      }
       people.push({ name: person.name, headline: headline, location: lines[1] || "", linkedin_url: person.url });
     });
     return people;
@@ -100,14 +107,66 @@
     return res;
   }
 
+  // ---- Profile pages: read Experience + Education when you open someone's profile ----------
+
+  function onProfilePage() {
+    return /^\/in\/[^/]+\/?$/.test(location.pathname);
+  }
+
+  var lastProfileSaved = "";
+  var nudged = "";
+
+  async function readProfile() {
+    if (!onProfilePage()) { return null; }
+    var url = Core.normalizeLinkedinUrl(location.pathname);
+    var person = await Store.getPerson(url);
+    if (!person) {
+      // Opened from PennReach's "Open next profile"? LinkedIn may have changed the URL slug.
+      var ui = (await chrome.storage.local.get("ui:checking"))["ui:checking"];
+      if (ui && Date.now() - ui.at < 5 * 60 * 1000) {
+        person = await Store.getPerson(ui.url);
+        if (person) { url = ui.url; }
+      }
+    }
+    if (!person) { return null; } // only people already in your PennReach list
+    var settings = await Store.getSettings();
+    var main = document.querySelector("main") || document.body;
+    var r = Core.parseProfileText(main.innerText || "", settings.targeting.firms, new Date());
+    if (!r.found) {
+      if (nudged !== url) {
+        nudged = url;
+        toast("PennReach: scroll down to Experience so I can read " + Core.firstName(person.name) + "'s profile");
+      }
+      return null;
+    }
+    var profile = { checkedAt: Date.now(), found: true, hasExperience: r.hasExperience, incoming: r.incoming, classYear: r.classYear };
+    var sig = url + JSON.stringify([r.hasExperience, r.incoming, r.classYear]);
+    if (sig === lastProfileSaved) { return profile; }
+    lastProfileSaved = sig;
+    await Store.updatePerson(url, { profile: profile });
+    var bits = [];
+    if (r.incoming) {
+      bits.push((r.incoming.role ? r.incoming.role + " at " : "Incoming at ") + (r.incoming.firm || r.incoming.company || "?") +
+        (r.incoming.firm ? " ✓" : " (not a target firm)"));
+    } else if (r.hasExperience) {
+      bits.push("no upcoming role found");
+    }
+    if (r.classYear) { bits.push("Class of " + r.classYear); }
+    toast("PennReach: " + (bits.join(" · ") || "read profile"));
+    return profile;
+  }
+
   var timer = null;
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(function () { capture(false).catch(function () {}); }, 900);
+    timer = setTimeout(function () {
+      if (onSearchPage()) { capture(false).catch(function () {}); }
+      else if (onProfilePage()) { readProfile().catch(function () {}); }
+    }, onProfilePage() ? 1500 : 900);
   }
 
-  // LinkedIn is a single-page app: watch for result lists appearing and changing.
-  new MutationObserver(function () { if (onSearchPage()) { schedule(); } })
+  // LinkedIn is a single-page app: watch for result lists and profile sections appearing.
+  new MutationObserver(function () { if (onSearchPage() || onProfilePage()) { schedule(); } })
     .observe(document.documentElement, { childList: true, subtree: true });
   schedule();
 

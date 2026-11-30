@@ -63,7 +63,8 @@
     return {
       all: all,
       kept: kept,
-      filtered: all.filter(function (p) { return !p.kept && p.status !== "removed"; }),
+      filtered: all.filter(function (p) { return !p.kept && !p.ev.maybe && p.status !== "removed"; }),
+      maybe: all.filter(function (p) { return !p.kept && p.ev.maybe && p.status !== "removed"; }),
       needEmail: st("new"),
       pick: st("pick"),
       noEmail: st("no_email"),
@@ -122,7 +123,7 @@
       b.setAttribute("aria-selected", String(t === state.tab));
       var old = b.querySelector(".badge");
       if (old) { old.remove(); }
-      var n = t === "emails" ? g.needEmail.length + g.pick.length : t === "send" ? g.toSend.length : 0;
+      var n = t === "people" ? g.maybe.length : t === "emails" ? g.needEmail.length + g.pick.length : t === "send" ? g.toSend.length : 0;
       if (n) { b.appendChild(el("span", { class: "badge", text: String(n) })); }
     });
     document.getElementById("settings-btn").classList.toggle("active", state.tab === "settings");
@@ -157,9 +158,14 @@
   function personRow(p, extra) {
     var chips = [];
     if (p.ev.firm) { chips.push(el("span", { class: "chip firm", text: p.ev.firm })); }
-    if (p.ev.classYear) { chips.push(el("span", { class: "chip", text: "'" + String(p.ev.classYear).slice(-2) })); }
+    if (p.ev.classYear) {
+      var src = { directory: "Penn Directory", profile: "LinkedIn profile", headline: "headline" }[p.ev.yearSource] || "";
+      chips.push(el("span", { class: "chip", title: "Class year from " + src,
+        text: "'" + String(p.ev.classYear).slice(-2) + (p.ev.yearSource === "directory" ? " · directory" : "") }));
+    }
+    if (p.ev.source === "profile") { chips.push(el("span", { class: "chip ok", text: "Confirmed on profile" })); }
     if (p.kept) { chips.push(statusChip(p)); }
-    else { chips.push(el("span", { class: "chip", text: p.ev.reason })); }
+    else { chips.push(el("span", { class: "chip" + (p.ev.maybe ? " warn" : ""), text: p.ev.reason })); }
     return el("div", { class: "person" },
       el("div", { class: "avatar", text: initials(p.name) }),
       el("div", { class: "main" },
@@ -167,6 +173,7 @@
           ? el("a", { class: "name", href: p.linkedin_url, target: "_blank", rel: "noopener", text: p.name })
           : el("span", { class: "name", text: p.name }),
         el("div", { class: "headline", text: p.headline || "No headline" }),
+        p.directoryInfo ? el("div", { class: "headline", text: "Penn Directory: " + p.directoryInfo }) : null,
         el("div", { class: "chips" }, chips)),
       extra ? el("div", { class: "actions" }, extra) : null);
   }
@@ -183,7 +190,7 @@
     var out = [];
     out.push(el("div", { class: "card hero" },
       el("h2", { text: "Collect people from LinkedIn" }),
-      el("p", { text: "Search LinkedIn and click through the result pages. Everyone on your screen is saved here automatically, and only matches are kept." }),
+      el("p", { text: "Search LinkedIn and click through the result pages. Everyone on your screen is saved here automatically. Clear matches are kept; unclear ones go to “Check their profile”." }),
       el("div", { class: "row" },
         el("button", { class: "btn primary", onclick: function () { chrome.tabs.create({ url: LINKEDIN_SEARCH_URL }); } },
           "Open LinkedIn search"),
@@ -212,6 +219,23 @@
       append(listCard, list);
     }
     out.push(listCard);
+
+    if (g.maybe.length) {
+      out.push(el("div", { class: "section-title" }, el("span", { text: "Check their profile (" + g.maybe.length + ")" })));
+      var mc = el("div", { class: "card" },
+        el("p", { style: "margin-top:0", text: "Their headline doesn't say where they're headed. Open each profile: PennReach reads their Experience and Education and sorts them for you." }),
+        el("button", { class: "btn primary big", onclick: function () { openProfile(g.maybe[g.maybe.length - 1]); } },
+          "Open next profile (" + g.maybe.length + " left)"));
+      var ml = el("div", { class: "list", style: "margin-top:10px" });
+      g.maybe.slice().reverse().forEach(function (p) {
+        append(ml, personRow(p, [
+          el("button", { class: "btn small", onclick: function () { openProfile(p); } }, "Open"),
+          el("button", { class: "btn ghost small", title: "Not interested", "aria-label": "Remove " + p.name,
+            onclick: function () { update(p.linkedin_url, { status: "removed" }); } }, "✕")]));
+      });
+      append(mc, ml);
+      out.push(mc);
+    }
 
     if (g.filtered.length) {
       var det = el("details", { open: state.showFiltered, ontoggle: function (e) { state.showFiltered = e.target.open; } },
@@ -250,6 +274,19 @@
     }
   }
 
+  // Opens a profile in one reusable tab; the LinkedIn content script reads it and updates the person.
+  async function openProfile(p) {
+    if (!p || p.linkedin_url.indexOf("https://") !== 0) { flash("No LinkedIn link saved for this person.", "warn"); return; }
+    await chrome.storage.local.set({ "ui:checking": { url: p.linkedin_url, at: Date.now() } });
+    var tab = null;
+    if (state.profileTabId != null) {
+      try { tab = await chrome.tabs.get(state.profileTabId); } catch (e) { tab = null; }
+    }
+    if (tab) { await chrome.tabs.update(tab.id, { url: p.linkedin_url, active: true }); }
+    else { tab = await chrome.tabs.create({ url: p.linkedin_url, active: true }); state.profileTabId = tab.id; }
+    flash("Opened " + p.name + "'s profile. Scroll down to Experience if PennReach asks.");
+  }
+
   // ---- 2. Emails --------------------------------------------------------------------------------
 
   function viewEmails(g) {
@@ -280,7 +317,9 @@
         (p.candidates || []).forEach(function (c) {
           append(card, el("div", { class: "candidate" },
             el("div", { class: "who" }, el("b", { text: c.name }), el("span", { text: c.affiliation + " · " + c.email })),
-            el("button", { class: "btn small primary", onclick: function () { setEmail(p, c.email); } }, "Use")));
+            el("button", { class: "btn small primary", onclick: function () {
+              setEmail(p, c.email, { directoryName: c.name, directoryInfo: c.affiliation, directoryYear: c.year || null });
+            } }, "Use")));
         });
         append(card, el("div", { class: "row", style: "margin-top:8px" },
           el("button", { class: "btn small ghost", onclick: function () { update(p.linkedin_url, { status: "no_email", candidates: null }); } },
@@ -311,7 +350,8 @@
       found.forEach(function (p) {
         append(fc, el("div", { class: "person" },
           el("div", { class: "avatar", text: initials(p.name) }),
-          el("div", { class: "main" }, el("div", { class: "name", text: p.name }), el("div", { class: "headline", text: p.email }))));
+          el("div", { class: "main" }, el("div", { class: "name", text: p.name }), el("div", { class: "headline", text: p.email }),
+            p.directoryInfo ? el("div", { class: "headline", text: "Penn Directory: " + p.directoryInfo }) : null)));
       });
       out.push(fc);
       out.push(el("button", { class: "btn primary big", onclick: function () { go("send"); } }, "Next: review & send →"));
@@ -322,12 +362,12 @@
     return out;
   }
 
-  async function setEmail(p, email) {
+  async function setEmail(p, email, extra) {
     email = Core.extractPennEmail(email);
     if (!email) { flash("That isn't a @upenn.edu address.", "bad"); return false; }
     var blocked = await Store.emailBlocked(email, p.linkedin_url);
     if (blocked) { flash(email + " is " + blocked + ".", "warn"); return false; }
-    await update(p.linkedin_url, { email: email, status: "ready", candidates: null });
+    await update(p.linkedin_url, Object.assign({ email: email, status: "ready", candidates: null }, extra || {}));
     delete state.pasted[p.linkedin_url];
     return true;
   }

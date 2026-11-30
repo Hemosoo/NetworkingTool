@@ -48,8 +48,12 @@ test("evaluate keeps incoming seniors at target firms and explains the rest", ()
   const ev = (headline) => Core.evaluate({ name: "X Y", headline }, s);
   assert.equal(ev("Stats @ Penn | Incoming @ Jane Street").keep, true);
   assert.equal(ev("Incoming Analyst at Some Startup").reason, "Not at a target firm");
-  assert.equal(ev("Student at the University of Pennsylvania").reason, "Not at a target firm");
-  assert.equal(ev("Analyst at Goldman Sachs").reason, "Doesn't say incoming/returning");
+  assert.equal(ev("Analyst at Accenture").reason, "Not at a target firm");
+  assert.equal(ev("Analyst at Accenture").maybe, false);
+  // School-only headlines and target firms without "incoming" are unclear, not rejected.
+  assert.equal(ev("Student at the University of Pennsylvania").maybe, true);
+  assert.equal(ev("Math @ Penn").maybe, true);
+  assert.equal(ev("Analyst at Goldman Sachs").maybe, true);
   assert.equal(ev("Incoming Summer Analyst @ Evercore | Wharton '28").reason, "Class of 2028");
   assert.match(ev("Incoming SWE Intern @ Jane Street").reason, /Internship/);
   assert.equal(ev("").reason, "No headline captured");
@@ -127,4 +131,77 @@ test("csv round trip with quotes, commas and newlines", () => {
   assert.equal(rows[0].firm, "Goldman Sachs");
   assert.equal(rows[0].notes, "line1\nline2");
   assert.equal(Core.normalizeLinkedinUrl("/in/abc-123?miniProfileUrn=x"), "https://www.linkedin.com/in/abc-123");
+});
+
+// ---- Profile pages ----------------------------------------------------------------------------
+
+const NOW = new Date("2026-11-30");
+const PROFILE = (experience, education) => [
+  "Morgan Reyes", "Econ @ Penn", "Philadelphia, Pennsylvania", "About", "Hi there.",
+  "Activity", "12 followers",
+  "Experience", "Experience", ...experience,
+  "Education", "Education", ...education,
+  "Skills", "Excel",
+].join("\n");
+
+test("profile: future-dated role at a target firm counts as incoming", () => {
+  const r = Core.parseProfileText(PROFILE(
+    ["Analyst", "Evercore · Full-time", "Jul 2027 - Present", "New York, New York",
+     "Summer Analyst", "Evercore · Internship", "Jun 2026 - Aug 2026 · 3 mos"],
+    ["University of Pennsylvania", "Bachelor of Arts - BA, Economics", "2023 - 2027"]), FIRMS, NOW);
+  assert.equal(r.found, true);
+  assert.equal(r.incoming.firm, "Evercore");
+  assert.equal(r.incoming.role, "Analyst");
+  assert.equal(r.incoming.start, "2027-07");
+  assert.equal(r.incoming.intern, false);
+  assert.equal(r.classYear, 2027);
+});
+
+test("profile: grouped company layout and 'Incoming' title without a future date", () => {
+  const r = Core.parseProfileText(PROFILE(
+    ["Jane Street", "2 yrs", "Incoming Quantitative Trader", "Full-time", "Aug 2026 - Present",
+     "Trading Intern", "Jun 2025 - Aug 2025 · 3 mos"],
+    ["The Wharton School", "BS, Economics", "Sep 2022 - May 2026",
+     "University of Pennsylvania", "Bachelor of Science in Engineering", "2022 - 2026"]), FIRMS, NOW);
+  assert.equal(r.incoming.firm, "Jane Street");
+  assert.equal(r.incoming.role, "Incoming Quantitative Trader");
+  assert.equal(r.classYear, 2026);
+});
+
+test("profile: no upcoming role, a non-target firm, and an upcoming internship", () => {
+  const none = Core.parseProfileText(PROFILE(["Research Assistant", "Penn Medicine · Part-time", "Sep 2024 - Present"],
+    ["University of Pennsylvania", "2024 - 2028"]), FIRMS, NOW);
+  assert.equal(none.incoming, null);
+  assert.equal(none.classYear, 2028);
+  const other = Core.parseProfileText(PROFILE(["Analyst", "Accenture · Full-time", "Aug 2027 - Present"], []), FIRMS, NOW);
+  assert.equal(other.incoming.firm, "");
+  assert.equal(other.incoming.company, "Accenture");
+  const intern = Core.parseProfileText(PROFILE(["Summer Analyst", "Goldman Sachs · Internship", "Jun 2027 - Aug 2027"], []), FIRMS, NOW);
+  assert.equal(intern.incoming.intern, true);
+  assert.equal(Core.parseProfileText("Morgan Reyes\nEcon @ Penn\nAbout", FIRMS, NOW).found, false);
+});
+
+test("evaluate uses profile and directory evidence over the headline", () => {
+  const s = settings();
+  const base = { name: "Morgan Reyes", headline: "Econ @ Penn" };
+  assert.equal(Core.evaluate(base, s).maybe, true);
+  const incoming = Object.assign({}, base, { profile: { found: true, hasExperience: true, classYear: 2027,
+    incoming: { firm: "Evercore", company: "Evercore", role: "Analyst", start: "2027-07", intern: false } } });
+  const ev = Core.evaluate(incoming, s);
+  assert.deepEqual([ev.keep, ev.firm, ev.source, ev.classYear, ev.yearSource], [true, "Evercore", "profile", 2027, "profile"]);
+  const nothing = Object.assign({}, base, { profile: { found: true, hasExperience: true, incoming: null } });
+  assert.equal(Core.evaluate(nothing, s).reason, "Profile shows no upcoming role");
+  const other = Object.assign({}, base, { profile: { found: true, hasExperience: true,
+    incoming: { firm: "", company: "Accenture", role: "Analyst", intern: false } } });
+  assert.equal(Core.evaluate(other, s).reason, "Incoming at Accenture (not a target firm)");
+  const junior = Object.assign({}, incoming, { directoryYear: 2028 });
+  assert.equal(Core.evaluate(junior, s).reason, "Class of 2028 (Penn Directory)");
+});
+
+test("directory class year: explicit year, class of, or standing", () => {
+  assert.equal(Core.parseDirectoryYear("Student - Economics, Class of 2027"), 2027);
+  assert.equal(Core.parseDirectoryYear("Student - Wharton Undergraduate 2028"), 2028);
+  assert.equal(Core.parseDirectoryYear("Student - Senior, College", new Date("2026-11-30")), 2027);
+  assert.equal(Core.parseDirectoryYear("Student - Junior", new Date("2026-11-30")), 2028);
+  assert.equal(Core.parseDirectoryYear("Student - Mathematics College of Arts & Sciences"), null);
 });

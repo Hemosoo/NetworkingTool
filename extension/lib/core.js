@@ -156,23 +156,173 @@
     return { isIncoming: INCOMING_RE.test(headline), firm: firm, role: role, classYear: parseClassYear(headline) };
   }
 
-  var INTERN_RE = /(?:^|[^\w])(intern|internship|summer analyst|summer associate)(?![\w])/i;
+  var INTERN_RE = /(?:^|[^\w])(intern|internship|summer analyst|summer associate|co-?op)(?![\w])/i;
 
-  /** Decide whether a captured person matches the targeting settings. */
+  // Headlines that only describe school ("Math @ Penn", "Student at the University of
+  // Pennsylvania") say nothing about a job: the profile may still show an incoming role.
+  var STUDENTISH_RE = /student|undergrad|candidate|university|upenn|\bpenn\b|wharton|\bseas\b|engineering|college|class of|['’]\d{2}\b|\bmajor\b|studying|aspiring|seeking|interested|\bb\.?(a|s|se)\b|m&t|huntsman|\bvagelos\b/i;
+
+  // ---- Profile parsing (Experience + Education sections) ------------------------------------
+
+  var MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  var MON = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?";
+  var DATE_LINE_RE = new RegExp("^(?:" + MON + "\\s+)?((?:19|20)\\d{2})\\s*(?:[-–—]\\s*(present|(?:" + MON + "\\s+)?(?:19|20)\\d{2}))?(?:\\s*·.*)?$", "i");
+  var EDU_RE = /university of pennsylvania|\bupenn\b|wharton school|penn engineering|school of engineering and applied science|^penn$/i;
+  var SECTION_RE = /^(about|activity|experience|education|licenses (&|and) certifications|skills|projects|volunteering|volunteer experience|honors (&|and) awards|languages|interests|recommendations|courses|organizations|publications|test scores|causes|featured|services|patents|people also viewed|people you may know|you might like|more profiles for you|explore premium profiles)$/i;
+
+  function profileLines(text) {
+    var out = [];
+    String(text || "").split("\n").forEach(function (l) {
+      l = squash(l);
+      var half = l.length / 2;
+      if (l.length > 1 && l.length % 2 === 0 && l.slice(0, half) === l.slice(half)) { l = l.slice(0, half); }
+      if (l && l !== out[out.length - 1]) { out.push(l); } // LinkedIn repeats visually-hidden text
+    });
+    return out;
+  }
+
+  function sectionLines(lines, name) {
+    var start = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].toLowerCase() === name) { start = i + 1; break; }
+    }
+    if (start < 0) { return null; }
+    var end = start;
+    while (end < lines.length && !SECTION_RE.test(lines[end])) { end++; }
+    return lines.slice(start, end);
+  }
+
+  function lineDate(line) {
+    var m = DATE_LINE_RE.exec(line);
+    if (!m) { return null; }
+    var start = new Date(parseInt(m[2], 10), m[1] ? MONTHS[m[1].slice(0, 3).toLowerCase()] : 0, 1);
+    var end = null;
+    if (m[3] && !/present/i.test(m[3])) {
+      var em = new RegExp("(?:" + MON + "\\s+)?((?:19|20)\\d{2})", "i").exec(m[3]);
+      end = new Date(parseInt(em[2], 10), em[1] ? MONTHS[em[1].slice(0, 3).toLowerCase()] : 11, 28);
+    }
+    return { start: start, end: end, present: /present/i.test(m[3] || "") };
+  }
+
+  var EMPLOYMENT_RE = /^(full-time|part-time|internship|contract|freelance|self-employed|seasonal|apprenticeship)$|·|\b\d+\s+(yrs?|mos?)\b|^(on-site|hybrid|remote)$/i;
+
+  /** Find an upcoming job in the Experience lines: a future start date, or "Incoming …". */
+  function parseExperience(lines, firms, now) {
+    var aliases = aliasesFor(firms);
+    var found = [];
+    for (var i = 0; i < lines.length; i++) {
+      var d = lineDate(lines[i]);
+      if (!d) { continue; }
+      var win = lines.slice(Math.max(0, i - 4), i);
+      var ctx = win.join(" | ");
+      var future = d.start > now;
+      var says = INCOMING_RE.test(ctx);
+      if (!future && !(says && (d.present || !d.end || d.end > now))) { continue; }
+      var firm = matchFirm(ctx, firms, aliases) || matchFirm(lines.slice(Math.max(0, i - 8), i).join(" | "), firms, aliases);
+      var company = firm;
+      if (!company) {
+        var dotLine = win.filter(function (l) { return /·/.test(l) && !lineDate(l); }).pop();
+        company = dotLine ? squash(dotLine.split("·")[0]) : (win.length >= 2 ? win[win.length - 1] : "");
+      }
+      var titles = win.filter(function (l) {
+        return !EMPLOYMENT_RE.test(l) && !(firm && matchFirm(l, firms, aliases)) && l !== company;
+      });
+      found.push({
+        firm: firm, company: company, role: titles[titles.length - 1] || "",
+        start: d.start.toISOString().slice(0, 7), intern: INTERN_RE.test(ctx),
+      });
+    }
+    return found.filter(function (f) { return f.firm && !f.intern; })[0] ||
+      found.filter(function (f) { return !f.intern; })[0] || found[0] || null;
+  }
+
+  /** Penn graduation year from the Education lines ("University of Pennsylvania … 2023 - 2027"). */
+  function parseEducationYear(lines) {
+    for (var i = 0; i < lines.length; i++) {
+      if (!EDU_RE.test(lines[i])) { continue; }
+      for (var j = i + 1; j < Math.min(lines.length, i + 5); j++) {
+        var years = (lines[j].match(/(?:19|20)\d{2}/g) || []).map(Number);
+        if (years.length && (lineDate(lines[j]) || /expected|class of/i.test(lines[j]))) {
+          var y = years[years.length - 1];
+          if (y >= 2020 && y <= 2040) { return y; }
+        }
+        if (EDU_RE.test(lines[j])) { break; }
+      }
+    }
+    return null;
+  }
+
+  /** Read a LinkedIn profile page's text. `found` is false until Experience/Education have loaded. */
+  function parseProfileText(text, firms, now) {
+    var lines = profileLines(text);
+    var exp = sectionLines(lines, "experience");
+    var edu = sectionLines(lines, "education");
+    return {
+      found: !!(exp || edu),
+      hasExperience: !!exp,
+      incoming: exp ? parseExperience(exp, firms, now || new Date()) : null,
+      classYear: edu ? parseEducationYear(edu) : null,
+    };
+  }
+
+  /** Class year from a Penn Directory listing, if it shows one ("Class of 2027", "Senior", "2027"). */
+  function parseDirectoryYear(text, now) {
+    text = String(text || "");
+    var m = /class of\s*((?:19|20)\d{2})/i.exec(text) || /\b(20[2-4]\d)\b/.exec(text);
+    if (m) { return parseInt(m[1], 10); }
+    var s = /\b(senior|junior|sophomore|freshman|first[- ]year)\b/i.exec(text);
+    if (s) {
+      var offset = { senior: 0, junior: 1, sophomore: 2, freshman: 3 }[s[1].toLowerCase()];
+      return currentSeniorYear(now) + (offset == null ? 3 : offset);
+    }
+    return null;
+  }
+
+  /**
+   * Decide whether a captured person matches the targeting settings, using (in order of trust)
+   * the Penn Directory, their profile page, and their search-result headline.
+   * Returns {keep, maybe, reason, firm, role, classYear, source, yearSource}. `maybe` means
+   * "the headline isn't enough: check their profile".
+   */
   function evaluate(person, settings) {
     var t = settings.targeting;
-    var p = parseHeadline(person.headline || "", t.firms);
-    var out = { firm: p.firm, role: p.role, classYear: p.classYear, keep: true, reason: "" };
-    if (!person.headline) {
-      out.keep = false; out.reason = "No headline captured";
-    } else if (t.firms.length && !p.firm) {
-      out.keep = false; out.reason = "Not at a target firm";
-    } else if (t.requireIncoming && !p.isIncoming) {
-      out.keep = false; out.reason = "Doesn't say incoming/returning";
-    } else if (t.gradYears.length && p.classYear && t.gradYears.indexOf(p.classYear) < 0) {
-      out.keep = false; out.reason = "Class of " + p.classYear;
-    } else if (t.excludeInterns && INTERN_RE.test(p.role)) {
-      out.keep = false; out.reason = "Internship (" + p.role + ")";
+    var hp = parseHeadline(person.headline || "", t.firms);
+    var prof = person.profile || null;
+    var inc = prof && prof.incoming;
+    var firm = hp.firm;
+    var role = hp.role;
+    var isIncoming = hp.isIncoming;
+    var source = "headline";
+    if (inc && (!isIncoming || !firm)) {
+      firm = inc.firm || "";
+      role = inc.role;
+      isIncoming = true;
+      source = "profile";
+    }
+    var classYear = person.directoryYear || (prof && prof.classYear) || hp.classYear || null;
+    var yearSource = person.directoryYear ? "directory" : prof && prof.classYear ? "profile" : hp.classYear ? "headline" : "";
+    var out = { firm: firm, role: role, classYear: classYear, keep: false, maybe: false, reason: "",
+      source: source, yearSource: yearSource };
+    var generic = !hp.firm && !hp.isIncoming && STUDENTISH_RE.test(person.headline || "");
+
+    if (!person.headline && !prof) {
+      out.reason = "No headline captured";
+    } else if (inc && !inc.firm && !hp.firm) {
+      out.reason = "Incoming at " + (inc.company || "another company") + " (not a target firm)";
+    } else if (t.firms.length && !firm) {
+      if (prof && prof.hasExperience && !inc) { out.reason = "Profile shows no upcoming role"; }
+      else if (generic && !prof) { out.maybe = true; out.reason = "Headline doesn't say where they're headed"; }
+      else { out.reason = "Not at a target firm"; }
+    } else if (t.requireIncoming && !isIncoming) {
+      if (prof && prof.hasExperience) { out.reason = "Profile shows no upcoming role"; }
+      else if (!prof) { out.maybe = true; out.reason = "Headline doesn't say incoming"; }
+      else { out.reason = "Doesn't say incoming/returning"; }
+    } else if (t.gradYears.length && classYear && t.gradYears.indexOf(classYear) < 0) {
+      out.reason = "Class of " + classYear + (yearSource === "directory" ? " (Penn Directory)" : yearSource === "profile" ? " (profile)" : "");
+    } else if (t.excludeInterns && (INTERN_RE.test(role) || (source === "profile" && inc && inc.intern))) {
+      out.reason = "Internship (" + (role || "summer role") + ")";
+    } else {
+      out.keep = true;
     }
     return out;
   }
@@ -205,7 +355,7 @@
     var cands = [];
     rows.forEach(function (r) {
       String(r.email || "").split(/\s+/).forEach(function (e) {
-        if (isPennEmail(e)) { cands.push({ name: r.name, affiliation: r.affiliation, email: e.toLowerCase() }); }
+        if (isPennEmail(e)) { cands.push({ name: r.name, affiliation: r.affiliation, email: e.toLowerCase(), year: r.year || null }); }
       });
     });
     var exact = cands.filter(function (c) {
@@ -356,7 +506,7 @@
     currentSeniorYear: currentSeniorYear, defaultSettings: defaultSettings,
     squash: squash, cleanName: cleanName, firstName: firstName,
     matchFirm: matchFirm, aliasesFor: aliasesFor, parseClassYear: parseClassYear, parseHeadline: parseHeadline,
-    evaluate: evaluate,
+    evaluate: evaluate, parseProfileText: parseProfileText, parseDirectoryYear: parseDirectoryYear,
     isPennEmail: isPennEmail, extractPennEmail: extractPennEmail, searchName: searchName, pickEmail: pickEmail,
     templateFields: templateFields, render: render, unknownPlaceholders: unknownPlaceholders,
     draftFor: draftFor, followupFor: followupFor, gmailComposeUrl: gmailComposeUrl,

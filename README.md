@@ -10,7 +10,7 @@ A Chrome extension for Penn freshmen. It finds **incoming seniors at top firms**
 
 ## How it works
 
-1. **People:** search LinkedIn as you normally would. PennReach saves everyone on your screen and keeps only people who are *incoming* at a firm on your list and in the senior class.
+1. **People:** search LinkedIn as you normally would. PennReach saves everyone on your screen and keeps people who are *incoming* at a firm on your list. When a headline doesn't say, one click opens the profile and PennReach reads it for you.
 2. **Emails:** click **Find emails**. PennReach searches the Penn Directory for each person in your logged-in tab. When two people share a name, you pick the right one.
 3. **Send:** each person gets an email written from your template. Click **Open in Gmail**, read it, hit Send, then confirm in PennReach.
 4. **Tracker:** see who you've emailed, mark replies and coffee chats, and send a follow-up after a few days.
@@ -80,13 +80,16 @@ Your people, emails and settings are kept when you update. Just don't remove the
 ### 1. People
 - Click **Open LinkedIn search** and add LinkedIn's **School** filter (University of Pennsylvania).
 - Click through the result pages. A small "PennReach: +8 people" message confirms each page was saved.
-- Matches appear in the panel. People who don't match (no "Incoming", not a target firm, interns, other class years) go under **Filtered out**, with the reason. Click **Keep** to add one anyway.
+- **Matches** are people whose headline (or the extra line LinkedIn shows under it) says they're incoming at one of your target firms.
+- **Check their profile** lists people whose headline doesn't say, like "Econ @ Penn" or "Student at the University of Pennsylvania". Click **Open next profile** (or **Open** on a person). PennReach reads their **Experience**, where a role with a future start date or "Incoming" counts, and their **Education**, for their class year. It then moves them to Matches or Filtered out by itself. If a small message asks, scroll down to Experience so it can load.
+- **Filtered out** shows everyone else with the reason, for example not a target firm, internship, other class year, or no upcoming role on their profile. Click **Keep** to add someone anyway.
 - To pause collecting, turn off **Auto-collect**.
 
 ### 2. Emails
 - Click **Find emails**. The first time, PennReach opens the Penn Directory: click **Log in** at the top and sign in with your PennKey. Then click **Find emails** again.
 - Leave the directory tab open while it runs. It takes about 4 seconds per person.
 - **Choose the right person** appears when several students share a name. Click **Use** next to the right one.
+- Each found person shows what the Penn Directory says about them. If the directory lists a class year, it takes priority over LinkedIn, so someone listed as a junior moves to Filtered out ("Class of 2028 (Penn Directory)"). If they're graduating early and you still want them, click **Keep**.
 - **Couldn't find automatically** lets you paste an email yourself, or skip that person.
 
 ### 3. Send

@@ -30,11 +30,35 @@ ${card("taylor-brooks-example", "Taylor Brooks", "Stats @ Penn | Incoming @ Jane
 ${card("jordan-lee-example", "Jordan Lee", "Incoming IB Analyst @ Goldman Sachs | Wharton '27", "New York, NY")}
 ${card("riley-park-example", "Riley Park", "Incoming SWE Intern @ Jane Street", "Wilmington, DE")}
 ${card("casey-nguyen-example", "Casey Nguyen", "Student at the University of Pennsylvania", "Philadelphia, PA")}
+${card("morgan-reyes-example", "Morgan Reyes", "Econ @ Penn", "Philadelphia, PA")}
+${card("sam-ortiz-example", "Sam Ortiz", "Wharton Undergraduate", "Philadelphia, PA",
+  "<p>Summary: …thrilled to be joining as an incoming analyst at Moelis next summer…</p>")}
 </div></main></body></html>`;
+
+// ---- Mock LinkedIn profile pages (headings carry LinkedIn's visually-hidden duplicate text) ----
+const VH = 'style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"';
+const section = (title, items) => `<section><h2><span aria-hidden="true">${title}</span><span ${VH}>${title}</span></h2><ul>${
+  items.map((lines) => `<li>${lines.map((l) => `<div><span aria-hidden="true">${l}</span><span ${VH}>${l}</span></div>`).join("")}</li>`).join("")}</ul></section>`;
+const PROFILES = {
+  "morgan-reyes-example": ["Morgan Reyes", "Econ @ Penn",
+    [["Analyst", "Evercore · Full-time", "Jul 2027 - Present", "New York, New York"],
+     ["Summer Analyst", "Evercore · Internship", "Jun 2026 - Aug 2026 · 3 mos"]],
+    [["University of Pennsylvania", "Bachelor of Arts - BA, Economics", "2023 - 2027"]]],
+  "casey-nguyen-example": ["Casey Nguyen", "Student at the University of Pennsylvania",
+    [["Research Assistant", "Penn Medicine · Part-time", "Sep 2024 - Present"]],
+    [["University of Pennsylvania", "2024 - 2028"]]],
+};
+const profilePage = (slug) => {
+  const [name, head, exp, edu] = PROFILES[slug] || ["Unknown", "", [], []];
+  return `<!doctype html><html><body><main><section><h1>${name}</h1><div>${head}</div></section>
+    <section><h2>About</h2><div>Hi!</div></section>${section("Experience", exp)}${section("Education", edu)}
+    <section><h2>Skills</h2><div>Excel</div></section></main></body></html>`;
+};
 
 // ---- Mock Penn Directory (same FAST-framework structure as the real one) ----
 const DIRECTORY_DB = {
-  brooks: [["Brooks, Taylor Ann", "Student - Mathematics College of Arts & Sciences", "tbrooks@sas.upenn.edu"]],
+  brooks: [["Brooks, Taylor Ann", "Student - Mathematics, Class of 2027 College of Arts & Sciences", "tbrooks@sas.upenn.edu"]],
+  reyes: [["Reyes, Morgan Lee", "Student - Economics, Class of 2028", "mreyes@sas.upenn.edu"]],
   lee: [["Lee, Jordan A", "Student - Finance Wharton", "jlee1@wharton.upenn.edu"],
         ["Lee, Jordan B", "Student - CIS SEAS", "jlee2@seas.upenn.edu"]],
 };
@@ -77,7 +101,10 @@ async function main() {
     deviceScaleFactor: SHOTS ? 2 : 1,
   });
   const directoryRequests = [];
-  await ctx.route("https://www.linkedin.com/**", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: LINKEDIN }));
+  await ctx.route("https://www.linkedin.com/**", (r) => {
+    const m = new URL(r.request().url()).pathname.match(/^\/in\/([^/]+)/);
+    return r.fulfill({ contentType: "text/html; charset=utf-8", body: m ? profilePage(m[1]) : LINKEDIN });
+  });
   await ctx.route("https://directory.apps.upenn.edu/**", async (r) => {
     const req = r.request();
     if (!new URL(req.url()).pathname.endsWith("/fast.do")) { return r.fulfill({ status: 404, body: "" }); }
@@ -96,7 +123,12 @@ async function main() {
   panel.on("pageerror", (e) => errs.push(String(e)));
   panel.on("console", (m) => { if (m.type() === "error") { errs.push(m.text()); } });
   await panel.goto(`chrome-extension://${extId}/sidepanel/sidepanel.html`);
-  const shot = async (name) => { if (SHOTS) { await panel.screenshot({ path: path.join(SHOTS, name), fullPage: true }); } };
+  const shot = async (name) => {
+    if (!SHOTS) { return; }
+    await panel.evaluate(() => window.scrollTo(0, 0));
+    await panel.waitForTimeout(200);
+    await panel.screenshot({ path: path.join(SHOTS, name), fullPage: true });
+  };
 
   // 1. Onboarding
   await panel.getByText("Welcome to PennReach").waitFor();
@@ -113,16 +145,41 @@ async function main() {
   await li.goto("https://www.linkedin.com/search/results/people/?keywords=incoming");
   await li.locator("#pennreach-toast").waitFor({ state: "attached", timeout: 10000 });
   await panel.bringToFront();
-  try { await panel.getByText("Matches (2)").waitFor({ timeout: 10000 }); } catch (e) { console.log("PANEL:", (await panel.locator("main").innerText()).slice(0, 1500)); console.log("STORE:", JSON.stringify(await sw.evaluate(() => chrome.storage.local.get(null))).slice(0, 2000)); throw e; }
+  try { await panel.getByText("Matches (3)").waitFor({ timeout: 10000 }); } catch (e) { console.log("PANEL:", (await panel.locator("main").innerText()).slice(0, 1500)); console.log("STORE:", JSON.stringify(await sw.evaluate(() => chrome.storage.local.get(null))).slice(0, 2000)); throw e; }
   assert.equal(await panel.locator(".person .name", { hasText: "Pat Mutual" }).count(), 0, "mutual connections are not people");
-  await panel.getByText("Filtered out (2)").click();
+  await panel.getByText("Check their profile (2)").waitFor();
+  assert.match(await panel.locator(".person", { hasText: "Sam Ortiz" }).innerText(), /Moelis/, "snippet line counts");
+  await panel.getByText("Filtered out (1)").click();
   await panel.getByText("Internship (SWE Intern)").waitFor();
+  await panel.locator("#flash").evaluate((e) => { e.hidden = true; });
   await shot("02-people.png");
-  console.log("✓ auto-collect: 2 matches, 2 filtered (intern, not incoming), mutual ignored");
+  console.log("✓ auto-collect: 3 matches (one via snippet), 2 to check, 1 intern filtered, mutual ignored");
+
+  // 2b. Check unclear people by opening their profiles
+  const morganRow = panel.locator(".person", { hasText: "Morgan Reyes" });
+  await morganRow.getByRole("button", { name: "Open" }).click();
+  let profTab = null;
+  for (let i = 0; i < 50 && !profTab; i++) {
+    profTab = ctx.pages().find((p) => p.url().includes("/in/morgan-reyes-example"));
+    if (!profTab) { await panel.waitForTimeout(100); }
+  }
+  assert.ok(profTab, "profile tab opened");
+  await profTab.goto("https://www.linkedin.com/in/morgan-reyes-example/"); // route the extension-opened tab
+  await profTab.locator("#pennreach-toast", { hasText: "Evercore" }).waitFor({ timeout: 10000 });
+  await panel.bringToFront();
+  await panel.getByText("Matches (4)").waitFor({ timeout: 10000 });
+  await panel.locator(".person", { hasText: "Morgan Reyes" }).getByText("Confirmed on profile").waitFor();
+  await panel.locator(".person", { hasText: "Casey Nguyen" }).getByRole("button", { name: "Open" }).click();
+  await profTab.goto("https://www.linkedin.com/in/casey-nguyen-example/");
+  await profTab.locator("#pennreach-toast", { hasText: "no upcoming role" }).waitFor({ timeout: 10000 });
+  await panel.bringToFront();
+  await panel.getByText("Profile shows no upcoming role").waitFor({ timeout: 10000 });
+  assert.equal(await panel.getByText(/Check their profile \(/).count(), 0);
+  console.log("✓ profile check: Evercore role + class year read from profile; no-role profile filtered");
 
   // 3. Find emails: first run opens the directory, then logged out, then logged in
-  await panel.getByRole("button", { name: /Next: find 2 Penn emails/ }).click();
-  await panel.getByRole("button", { name: "Find emails for 2 people" }).click();
+  await panel.getByRole("button", { name: /Next: find 4 Penn emails/ }).click();
+  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
   await panel.getByText(/Opened the Penn Directory/).waitFor();
   let dirTab = null;
   for (let i = 0; i < 50 && !dirTab; i++) {
@@ -133,20 +190,25 @@ async function main() {
   // Tabs the extension opens skip Playwright's routing on their first load; reload through the mock.
   await dirTab.goto("https://directory.apps.upenn.edu/directory/jsp/fast.do");
   await panel.bringToFront();
-  await panel.getByRole("button", { name: "Find emails for 2 people" }).click();
+  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
   await panel.getByText(/not logged in to the Penn Directory/).waitFor({ timeout: 15000 });
   console.log("✓ logged-out directory detected");
 
   loggedIn = true;
   await panel.bringToFront();
-  await panel.getByRole("button", { name: "Find emails for 2 people" }).click();
-  await panel.getByText(/Done: found 1 email, 1 need you to choose/).waitFor({ timeout: 30000 });
+  await panel.getByRole("button", { name: "Find emails for 4 people" }).click();
+  await panel.getByText(/Done: found 2 emails, 1 need you to choose, 1 not found/).waitFor({ timeout: 45000 });
   await panel.getByText("Choose the right person (1)").waitFor();
   await shot("03-emails.png");
   await panel.locator(".candidate", { hasText: "jlee2@seas.upenn.edu" }).getByRole("button", { name: "Use" }).click();
   await panel.getByText("Found (2)").waitFor();
   assert.ok(directoryRequests.includes("POST"));
-  console.log("✓ directory lookup: 1 auto-matched, 1 picked from 2 candidates");
+  await panel.getByText("Penn Directory: Student - Mathematics, Class of 2027 College of Arts & Sciences").waitFor();
+  console.log("✓ directory lookup: auto-match, pick between namesakes, not-found, directory info shown");
+  await panel.getByRole("tab", { name: "1. People" }).click();
+  await panel.getByText("Class of 2028 (Penn Directory)").waitFor();
+  await panel.getByRole("tab", { name: "2. Emails" }).click();
+  console.log("✓ Penn Directory class year overrides LinkedIn (class of 2028 filtered)");
 
   // 4. Send via Gmail
   await panel.getByRole("button", { name: "Next: review & send →" }).click();
